@@ -1,0 +1,21 @@
+# Starter watchlist; customize this list.
+AAPL
+MSFT
+NVDA
+AMZN
+GOOGL
+META
+AVGO
+AMD
+TSLA
+NFLX
+PLTR
+ORCL
+CRM
+COST
+WMT
+LLY
+JPM
+XOM
+MU
+MRVL
