@@ -1,6 +1,8 @@
 
 
-"""Refresh watchlist from S&P 500 and Nasdaq-100 tables."""
+
+
+"""Refresh S&P 500 and Nasdaq-100 stock watchlist."""
 
 from pathlib import Path
 
@@ -14,15 +16,31 @@ import re
 
 SOURCES = {
 
-    "S&P 500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+    "S&P 500": {
 
-    "Nasdaq-100": "https://en.wikipedia.org/wiki/Nasdaq-100",
+        "url": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+
+        "minimum": 450,
+
+        "columns": ["symbol", "ticker", "ticker symbol"],
+
+    },
+
+    "Nasdaq-100": {
+
+        "url": "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies",
+
+        "minimum": 90,
+
+        "columns": ["ticker", "symbol", "ticker symbol"],
+
+    },
 
 }
 
 HEADERS = {
 
-    "User-Agent": "Mozilla/5.0 (compatible; StockScanner/1.0; research bot)"
+    "User-Agent": "Mozilla/5.0 StockScanner/2.0"
 
 }
 
@@ -38,53 +56,67 @@ def clean_symbol(value):
 
     return symbol
 
+def download_tables(url):
+
+    request = Request(url, headers=HEADERS)
+
+    with urlopen(request, timeout=30) as response:
+
+        html = response.read().decode("utf-8")
+
+    return pd.read_html(StringIO(html))
+
+def get_symbols(tables, accepted_columns):
+
+    symbols = set()
+
+    for table in tables:
+
+        for column in table.columns:
+
+            label = str(column).strip().lower()
+
+            if label in accepted_columns:
+
+                values = table[column].dropna()
+
+                symbols.update(
+
+                    filter(None, (clean_symbol(x) for x in values))
+
+                )
+
+    return symbols
+
 def main():
 
     all_symbols = set()
 
-    for index_name, url in SOURCES.items():
+    for index_name, config in SOURCES.items():
 
         print(f"Downloading {index_name}...")
 
-        request = Request(url, headers=HEADERS)
+        tables = download_tables(config["url"])
 
-        with urlopen(request, timeout=30) as response:
+        found = get_symbols(
 
-            html = response.read()
+            tables,
 
-        tables = pd.read_html(StringIO(html.decode("utf-8")))
+            config["columns"]
 
-        found = set()
+        )
 
-        for table in tables:
-
-            for column in table.columns:
-
-                label = str(column).strip().lower()
-
-                if label in {"symbol", "ticker", "ticker symbol"}:
-
-                    found.update(
-
-                        filter(
-
-                            None,
-
-                            (clean_symbol(x) for x in table[column].dropna())
-
-                        )
-
-                    )
-
-        if not found:
+        if len(found) < config["minimum"]:
 
             raise RuntimeError(
 
-                f"Could not identify ticker column for {index_name}"
+                f"{index_name}: only found {len(found)} symbols. "
+
+                "Watchlist was not changed."
 
             )
 
-        print(f"{index_name}: {len(found)} symbols")
+        print(f"{index_name}: {len(found)} symbols found")
 
         all_symbols.update(found)
 
@@ -94,21 +126,29 @@ def main():
 
         raise RuntimeError(
 
-            f"Only found {len(symbols)} symbols; refusing to overwrite watchlist"
+            "Too few total symbols. Watchlist was not changed."
 
         )
 
-    Path("symbols.txt").write_text(
+    output = (
 
         "# Auto-refreshed S&P 500 + Nasdaq-100 universe\n"
 
-        + "\n".join(symbols) + "\n",
+        + "\n".join(symbols)
 
-        encoding="utf-8",
+        + "\n"
 
     )
 
-    print(f"Successfully wrote {len(symbols)} symbols")
+    Path("symbols.txt").write_text(
+
+        output,
+
+        encoding="utf-8"
+
+    )
+
+    print(f"SUCCESS: Saved {len(symbols)} unique symbols.")
 
 if __name__ == "__main__":
 
